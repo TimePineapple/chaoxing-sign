@@ -2,6 +2,7 @@
 import { defaultSetting } from '~/constants/setting'
 import { signTypeMap } from '~/constants/cx'
 import type { Setting } from '~/types/account'
+import { readSavedMapPoint } from '~/utils/baiduMap.client'
 
 const props = defineProps<{
   show: boolean
@@ -15,6 +16,8 @@ const emit = defineEmits<{
 
 const saving = ref(false)
 const removing = ref(false)
+const locationPickerOpen = ref(false)
+const locationPickerButton = ref<{ $el: HTMLButtonElement } | null>(null)
 const accountStore = useAccountStore()
 
 const show = computed({
@@ -26,11 +29,20 @@ const show = computed({
   },
 })
 
-const form = ref<Setting>(props.setting)
+const form = ref(copySetting(props.setting))
+const savedPoint = computed(() => readSavedMapPoint(form.value.location))
+
+function copySetting(setting: Setting): Setting {
+  return {
+    ...setting,
+    signType: [...setting.signType],
+    location: { ...setting.location },
+  }
+}
 
 async function handleSave() {
   saving.value = true
-  await accountStore.updateSetting(props.uid, unref(form)).finally(() => {
+  await accountStore.updateSetting(props.uid, copySetting(form.value)).finally(() => {
     saving.value = false
   })
 }
@@ -44,19 +56,31 @@ async function handleLogout() {
 }
 
 function handleReset() {
-  form.value = defaultSetting
+  form.value = copySetting(defaultSetting)
 }
 
-watch(show, (value) => {
+function setLocation(location: Setting['location']) {
+  if (show.value && locationPickerOpen.value)
+    form.value.location = location
+}
+
+watch([show, () => props.uid], ([value]) => {
+  locationPickerOpen.value = false
   if (value)
-    form.value = props.setting
+    form.value = copySetting(props.setting)
 })
+
+watch(locationPickerOpen, (opened) => {
+  if (!opened && show.value)
+    locationPickerButton.value?.$el.focus({ preventScroll: true })
+}, { flush: 'post' })
 </script>
 
 <template>
   <n-modal
     v-model:show="show"
     :mask-closable="false"
+    :close-on-esc="!locationPickerOpen"
     title="设置"
     preset="card"
     :auto-focus="false"
@@ -86,62 +110,16 @@ watch(show, (value) => {
         </n-form-item>
         <n-divider />
         <n-form-item label="签到位置" path="location">
-          <n-space>
-            <n-input
-              v-model:value="form.location.text"
-              placeholder=""
-            >
-              <template #prefix>
-                位置
-              </template>
-              <template #suffix>
-                <n-tooltip trigger="click">
-                  <template #trigger>
-                    <a class="flex" href="javascript:void(0);">
-                      <Icon name="material-symbols:info-outline-rounded" />
-                    </a>
-                  </template>
-                  <span>填写你的学校名称即可</span>
-                </n-tooltip>
-              </template>
-            </n-input>
-            <n-input
-              v-model:value="form.location.longitude"
-              placeholder=""
-            >
-              <template #prefix>
-                经度
-              </template>
-              <template #suffix>
-                <n-tooltip trigger="click">
-                  <template #trigger>
-                    <a class="flex" href="https://api.map.baidu.com/lbsapi/getpoint/index.html" target="_blank">
-                      <Icon name="material-symbols:add-location-outline-rounded" />
-                    </a>
-                  </template>
-                  拾取坐标系统
-                </n-tooltip>
-              </template>
-            </n-input>
-            <n-input
-              v-model:value="form.location.latitude"
-              placeholder=""
-            >
-              <template #prefix>
-                纬度
-              </template>
-              <template #suffix>
-                <n-tooltip trigger="click">
-                  <template #trigger>
-                    <a class="flex" href="https://api.map.baidu.com/lbsapi/getpoint/index.html" target="_blank">
-                      <Icon name="material-symbols:add-location-outline-rounded" />
-                    </a>
-                  </template>
-                  拾取坐标系统
-                </n-tooltip>
-              </template>
-            </n-input>
-          </n-space>
+          <div class="setting-location">
+            <p>{{ form.location.text || (savedPoint ? '未记录地址' : '未设置') }}</p>
+            <n-text v-if="savedPoint" depth="3">
+              经度 {{ form.location.longitude }}，纬度 {{ form.location.latitude }}
+            </n-text>
+            <n-button ref="locationPickerButton" block :disabled="saving" @click="locationPickerOpen = true">
+              <template #icon><Icon name="material-symbols:add-location-outline-rounded" /></template>
+              百度地图选点
+            </n-button>
+          </div>
         </n-form-item>
         <!-- <n-form-item label="拍照签到" path="photo">
         <div />
@@ -180,12 +158,33 @@ watch(show, (value) => {
         </n-form-item>
       </n-form>
     </n-spin>
+    <BaiduMapLocationModal
+      :key="uid"
+      v-model:show="locationPickerOpen"
+      :location="form.location"
+      @confirm="setLocation"
+    />
   </n-modal>
 </template>
 
 <style scoped>
 .n-form-item {
   --at-apply: mb-2;
+}
+
+.setting-location {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.setting-location p {
+  margin: 0;
+}
+
+.setting-location .n-button {
+  min-height: 44px;
 }
 
 :deep(.n-divider:not(.n-divider--vertical)){

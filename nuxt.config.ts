@@ -38,6 +38,7 @@ export default defineNuxtConfig({
     },
     public: {
       footerConfig,
+      baiduMapBrowserAk: '',
     },
   },
   modules: [

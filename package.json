@@ -1,6 +1,6 @@
 {
   "name": "chaoxing-sign",
-  "version": "1.4.10",
+  "version": "1.4.11",
   "footerConfig": {
     "githubUrl": "https://github.com/TimePineapple/chaoxing-sign",
     "buildText": "nuxt@3.14.1592",
