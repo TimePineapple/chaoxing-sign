@@ -49,7 +49,7 @@ export async function executeQrSign(
   }
   try {
     trace('activity detail start')
-    const activity = await cx.getActivityDetail(body.activityId, signal)
+    const activity = await cx.getActivityDetail(body.activityId, signal, traceId)
     signal.throwIfAborted()
     if (!activity?.id)
       throw new QrSignExecutionError('未获取到活动详情，请检查账号登录状态或活动是否存在', 'ACTIVITY_MISSING')

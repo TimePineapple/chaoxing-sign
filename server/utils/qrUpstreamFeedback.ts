@@ -44,6 +44,44 @@ export function summarizeQrUpstreamBody(body: unknown) {
   }
 }
 
+const activityErrorCategories = [
+  ['SESSION', /未登录|请(?:先|重新)登[录陆]|登[录陆](?:状态|已)?(?:过期|失效)|(?:session|login) expired|not logged in/i],
+  ['ACTIVITY_UNAVAILABLE', /活动不存在|未找到(?:该)?活动|活动已(?:结束|删除)|activity (?:not found|(?:has )?ended)/i],
+  ['ACCESS_DENIED', /无权访问|没有(?:访问)?权限|无访问权限|拒绝访问|access denied|forbidden/i],
+  ['RATE_LIMITED', /(?:请求|访问|操作)(?:过于|太)?频繁|too many requests|rate limit/i],
+] as const
+
+export function summarizeQrActivityDetail(body: unknown, includeRawError = false) {
+  const bodyType = body === null ? 'null' : Array.isArray(body) ? 'array' : typeof body
+  const fields = bodyType === 'object' ? body as Record<string, unknown> : {}
+  const hasId = Boolean(fields.id)
+  const topLevelKeys = Object.keys(fields)
+    .filter(key => /^[A-Za-z_][A-Za-z0-9_-]{0,39}$/.test(key))
+    .slice(0, 32)
+    .sort()
+  const errorMessage = [fields.errorMsg, fields.msg, fields.message]
+    .find((value): value is string => typeof value === 'string' && value.trim().length > 0)
+  const businessResult = [true, false, 0, 1].some(value => value === fields.result) ? fields.result : undefined
+  // `code` also appears in activity details as QR data. Only read it from error envelopes.
+  const isErrorEnvelope = !hasId && !Object.hasOwn(fields, 'enc') && !Object.hasOwn(fields, 'signCode')
+    && (errorMessage !== undefined || fields.success === false || businessResult === false || businessResult === 0)
+  const code = fields.errorCode ?? fields.errCode ?? fields.errno ?? (isErrorEnvelope ? fields.code : undefined)
+  const businessCode = (typeof code === 'number' || typeof code === 'string')
+    && /^(?:-?\d{1,6}|[A-Z][A-Z0-9]{0,15}(?:[_-][A-Z0-9]{1,15}){0,3})$/.test(String(code))
+    ? code
+    : undefined
+  const errorCategory = isErrorEnvelope && errorMessage
+    ? (activityErrorCategories.find(([, pattern]) => pattern.test(errorMessage))?.[0] ?? 'UNCLASSIFIED')
+    : undefined
+
+  const showRawError = includeRawError && isErrorEnvelope && businessCode === 'API_ACCESS_BLOCKED'
+    && typeof fields.errorMsg === 'string'
+  return {
+    bodyType, topLevelKeys, hasId, businessCode, businessResult, errorCategory,
+    ...(showRawError ? { errorMsg: fields.errorMsg } : {}),
+  }
+}
+
 export function safeQrContentType(value: unknown): string | undefined {
   const contentType = Array.isArray(value) ? value[0] : value
   return typeof contentType === 'string' && /^[\w./;=+ -]{1,100}$/.test(contentType)

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Cx } from './index'
-import { qrCookieSnapshot, qrSetCookieNames, summarizeQrCookieChanges, summarizeQrUpstreamBody } from '~/server/utils/qrUpstreamFeedback'
+import { qrCookieSnapshot, qrSetCookieNames, summarizeQrActivityDetail, summarizeQrCookieChanges, summarizeQrUpstreamBody } from '~/server/utils/qrUpstreamFeedback'
 import { resolveClientSignLocation } from '~/server/utils/resolveClientSignLocation'
 
 vi.mock('~/server/utils/resolveClientSignLocation', () => ({
@@ -47,6 +47,47 @@ describe('QR request location sent to Chaoxing', () => {
       searchParams: { activeId: 100 },
       signal: undefined,
     })
+  })
+
+  it('logs only activity response metadata for a traced QR request', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const activity = { id: 42, code: '123456', enc: 'private-token' }
+    const failure = { result: 0, code: 'FORBIDDEN', errorMsg: '无权访问 private-message' }
+    const headers = { 'content-type': 'application/json', 'set-cookie': ['session=private-cookie'] }
+    const get = vi.fn()
+      .mockResolvedValueOnce({ body: activity, statusCode: 200, headers })
+      .mockResolvedValueOnce({ body: failure, statusCode: 200, headers })
+      .mockResolvedValueOnce({ body: activity, statusCode: 200, headers })
+    const cx = { http: { get } } as unknown as Cx
+
+    try {
+      expect(await Cx.prototype.getActivityDetail.call(cx, 42, undefined, 'qr-fixture')).toBe(activity)
+      expect(await Cx.prototype.getActivityDetail.call(cx, 42, undefined, 'qr-fixture')).toBe(failure)
+      expect(await Cx.prototype.getActivityDetail.call(cx, 42)).toBe(activity)
+      expect(info.mock.calls).toEqual([
+        ['[qr-code-sign][qr-fixture] activity detail HTTP response', {
+          status: 200, contentType: 'application/json', bodyType: 'object',
+          topLevelKeys: ['code', 'enc', 'id'], hasId: true,
+          businessCode: undefined, businessResult: undefined, errorCategory: undefined,
+        }],
+        ['[qr-code-sign][qr-fixture] activity detail HTTP response', {
+          status: 200, contentType: 'application/json', bodyType: 'object',
+          topLevelKeys: ['code', 'errorMsg', 'result'], hasId: false,
+          businessCode: 'FORBIDDEN', businessResult: 0, errorCategory: 'ACCESS_DENIED',
+        }],
+      ])
+    }
+    finally {
+      info.mockRestore()
+    }
+  })
+
+  it('includes the original API access rejection only in debug mode', () => {
+    const body = { code: 'API_ACCESS_BLOCKED', result: 0, errorMsg: '接口访问受限，请稍后重试。' }
+    expect(summarizeQrActivityDetail(body)).not.toHaveProperty('errorMsg')
+    expect(summarizeQrActivityDetail(body, true)).toHaveProperty('errorMsg', body.errorMsg)
+    expect(summarizeQrActivityDetail({ ...body, code: 'OTHER_ERROR' }, true)).not.toHaveProperty('errorMsg')
+    expect(summarizeQrActivityDetail({ ...body, id: 42 }, true)).not.toHaveProperty('errorMsg')
   })
 
   it('matches the successful QR location request shape and retains the missing-location fallback', async () => {

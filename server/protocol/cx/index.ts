@@ -9,7 +9,7 @@ import got from 'got'
 import { CxProxyError, getCxProxyOptions } from './proxy'
 import { CxSessionExpiredError, isCxLoginHtml, isCxLoginUrl } from './session'
 import { cxRequestStartQueue } from '~/server/utils/cxRequestStartQueue'
-import { qrCookieSnapshot, qrSetCookieNames, safeQrContentType, summarizeQrCookieChanges, summarizeQrUpstreamBody } from '~/server/utils/qrUpstreamFeedback'
+import { qrCookieSnapshot, qrSetCookieNames, safeQrContentType, summarizeQrActivityDetail, summarizeQrCookieChanges, summarizeQrUpstreamBody } from '~/server/utils/qrUpstreamFeedback'
 import { resolveClientSignLocation } from '~/server/utils/resolveClientSignLocation'
 import type { QrCoordinates } from '~/utils/qrLocation'
 
@@ -297,8 +297,8 @@ export class Cx {
   /*
     根据 aid 获取活动详情
   */
-  async getActivityDetail(activeId: string | number, signal?: AbortSignal) {
-    const { body: data } = await this.http.get<CX.ActivityDetail>('https://mobilelearn.chaoxing.com/newsign/signDetail', {
+  async getActivityDetail(activeId: string | number, signal?: AbortSignal, traceId?: string) {
+    const { body, statusCode, headers } = await this.http.get<CX.ActivityDetail>('https://mobilelearn.chaoxing.com/newsign/signDetail', {
       searchParams: {
         activePrimaryId: activeId,
         type: 1,
@@ -306,7 +306,14 @@ export class Cx {
       signal,
     })
 
-    return data
+    if (traceId) {
+      console.info(`[qr-code-sign][${traceId}] activity detail HTTP response`, {
+        status: statusCode,
+        contentType: safeQrContentType(headers['content-type']),
+        ...summarizeQrActivityDetail(body, process.env.QR_ACTIVITY_ERROR_DEBUG === '1'),
+      })
+    }
+    return body
   }
 
   async getQrSignLocationRequirement(activeId: string | number, signal?: AbortSignal): Promise<boolean | undefined> {
